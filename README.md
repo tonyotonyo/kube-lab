@@ -29,7 +29,9 @@ Nothing to install, no account, no real cluster needed.
 
 1. Open **[tonyotonyo.github.io/kube-lab](https://tonyotonyo.github.io/kube-lab/)**. New to containers? Start with **Lesson 0**; otherwise jump to Lesson 1.
 2. Press **Start ▶ / Next ▶** to play each step. Each step is a small part of the story with its own animation.
-3. Switch the **Cluster** panel between **① Data flow** and **② Object map** at any time. **Legend ▾** explains the colors.
+3. The **Cluster** panel picks the best view for each step by itself (**① Data flow** or **② Object map**) and says why;
+   an orange dot means the other view has something too. Click a tab to choose yourself (**↺ Auto** hands it back).
+   **Legend ▾** explains the colors.
 4. Open the detail panels with **▴ Show details**. **What happened** lists events and API calls, and the **Inspector** shows the YAML
    of any object you click (a pod, a box, or the list). Hover a line to see what the field means.
 

@@ -53,6 +53,7 @@
           <b class="pane-title">Cluster</b><span id="sceneHint" class="pane-hint"></span>
           <span class="spacer"></span>
           <div id="clock" class="clock"></div>
+          <button id="bAuto" class="link-btn auto-btn" hidden title="Let each lesson step pick the best view again">↺ Auto</button>
           <div class="pager" role="tablist" aria-label="Diagram page">
             <button class="pager-b" data-page="1" role="tab" title="How requests and watch events travel between components (key 1)">① Data flow</button>
             <button class="pager-b" data-page="2" role="tab" title="The objects (Deployments, Pods, Services, Secrets, PVCs …) and how they link (key 2)">② Object map</button>
@@ -130,7 +131,7 @@
 
 <script>
   klLoad([
-    "js/sim.js", "js/addons.js", "js/storage.js", "js/netpol.js", "js/kubectl.js", "js/yaml.js", "js/icons.js", "js/view.js", "js/objview.js", "js/panels.js", "js/player.js", "js/playground.js", "js/glossary.js",
+    "js/sim.js", "js/addons.js", "js/storage.js", "js/netpol.js", "js/kubectl.js", "js/yaml.js", "js/icons.js", "js/view.js", "js/objview.js", "js/panels.js", "js/player.js", "js/playground.js", "js/glossary.js", "js/views.js",
     // Lesson order here = lesson numbers.
     "lessons/00-intro.js", "lessons/01-tour.js", "lessons/02-deployment.js", "lessons/03-self-healing.js", "lessons/04-scaling.js",
     "lessons/05-rolling-update.js", "lessons/06-services.js", "lessons/07-node-trouble.js", "lessons/08-probes-limits.js",

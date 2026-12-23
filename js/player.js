@@ -11,7 +11,7 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var S = { lesson: null, step: 0, sim: null, run: 0, playing: false, selected: null, mode: "lesson", skip: false };
-  var view, panels;
+  var view, panels, autoView = function () {};
 
   function load(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -147,7 +147,9 @@
     var hash = "#" + L.id + (step ? "/" + step : "");
     if (location.hash !== hash) history.replaceState(null, "", hash);
     document.title = L.name + " · Kube Lab";
+    if (S.viewLesson !== L.id) { S.viewLesson = L.id; S.viewAuto = true; }    // a new lesson starts in auto
     renderNav(); renderStory(); renderControls();
+    autoView();
 
     return buildTo(L, step, run).then(function (sim) {
       if (!sim || run !== S.run) return;
@@ -198,6 +200,7 @@
     document.title = "Playground · Kube Lab";
     document.body.classList.add("pg");
     renderNav(); renderControls();
+    autoView();          // the playground uses the page you picked last
     KL.pg.open();
   }
   function leavePlayground() {
@@ -439,19 +442,34 @@
     view.speed = SPEEDS[speedIx][0];
     var page2 = new KL.ObjView($("scene2"), function (key) { pick(key); });
     view.attach(page2);
-    function setPage(n) {
-      n = n === 2 ? 2 : 1; save("kl-page", n);
-      $("sceneHint").textContent = n === 2 ? "what exists and how it links" : "who talks to whom: requests, etcd writes, watch events";
+    // opts.auto = picked by the lesson (not saved as your choice); opts.manual = you clicked a tab
+    function setPage(n, opts) {
+      opts = opts || {};
+      n = n === 2 ? 2 : 1;
+      if (opts.manual) { save("kl-page", n); if (S.mode !== "pg") S.viewAuto = false; }
+      var hint = $("sceneHint");
+      hint.textContent = opts.auto && opts.why ? "Auto · " + opts.why : n === 2 ? "what exists and how it links" : "who talks to whom: requests, etcd writes, watch events";
+      hint.classList.toggle("auto", !!(opts.auto && opts.why));
+      [].forEach.call(document.querySelectorAll(".pager-b"), function (b) { b.classList.toggle("has-more", !!opts.also && +b.dataset.page !== n); });
+      $("bAuto").hidden = S.mode === "pg" || S.viewAuto !== false;
       document.querySelector(".scene-wrap").classList.toggle("page2", n === 2);
       [].forEach.call(document.querySelectorAll(".pager-b"), function (b) { var on = +b.dataset.page === n; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
       page2.show(n === 2);
       if (S.sim) refresh();
     }
-    [].forEach.call(document.querySelectorAll(".pager-b"), function (b) { b.addEventListener("click", function () { setPage(+b.dataset.page); }); });
+    [].forEach.call(document.querySelectorAll(".pager-b"), function (b) { b.addEventListener("click", function () { setPage(+b.dataset.page, { manual: true }); }); });
     document.addEventListener("keydown", function (e) {
       if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-      if (e.key === "1" || e.key === "2") setPage(+e.key);
+      if (e.key === "1" || e.key === "2") setPage(+e.key, { manual: true });
     });
+    // each lesson screen picks its best page, unless you chose one yourself in this lesson
+    autoView = function () {
+      if (S.mode === "pg" || !S.lesson) { setPage(load("kl-page", 1)); return; }
+      var v = KL.viewFor && KL.viewFor(S.lesson.id, S.step);
+      if (S.viewAuto !== false && v) setPage(v.page, { auto: true, why: v.why, also: v.also });
+      else setPage(document.querySelector(".scene-wrap").classList.contains("page2") ? 2 : 1, { also: v && v.also });
+    };
+    $("bAuto").addEventListener("click", function () { S.viewAuto = true; autoView(); });
     setPage(load("kl-page", 1));
     function setLegend(on) {
       save("kl-legend", !!on);

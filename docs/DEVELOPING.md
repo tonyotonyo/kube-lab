@@ -56,6 +56,7 @@ js/objview.js         page 2 (Object map): object graph, pop-in / fade / flash, 
 js/panels.js          What happened (Events / API calls), Inspector (object tree + YAML)
 js/player.js          lesson player, story, terminal, controls, URL (#lesson/step), page switch, layout handles
 js/playground.js      playground terminal, built-ins, sample files, challenges, Tab completion
+js/views.js           which diagram page each lesson screen shows (auto-pick, reason, "other page too" dot)
 js/glossary.js        Glossary terms (definition + lesson + words to link), dotted links in lesson text, hover box, search panel (G)
 lessons/*.js          one file per lesson (data: steps, text, actions). 00-intro.js is Lesson 0; lessons are numbered from 0 when it is first
 docs/                 README screenshots, this file

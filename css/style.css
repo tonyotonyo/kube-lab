@@ -473,3 +473,13 @@ tr.watch td { color: var(--muted); }
 .gl-learn:hover { text-decoration: underline; }
 .gl-row.hit { background: var(--hl); }
 .gl-none { color: var(--muted); padding: 20px 4px; }
+
+/* auto-picked view: hint in accent, a dot on the other tab when it's worth a look too */
+#sceneHint.auto { color: var(--accent); font-weight: 600; }
+.pager-b { position: relative; white-space: nowrap; flex: none; }
+.pager-b.has-more::after { content: ""; position: absolute; top: 4px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn);
+  box-shadow: 0 0 0 2px var(--panel); animation: blink 1.6s ease-in-out infinite; }
+.pager-b.on.has-more::after { display: none; }
+.auto-btn { white-space: nowrap; margin-right: 6px; font-size: 12px; font-weight: 600; }
+.auto-btn[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .pager-b.has-more::after { animation: none; } }
