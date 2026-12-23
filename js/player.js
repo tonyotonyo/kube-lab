@@ -231,6 +231,13 @@
     pg.appendChild(h("span", "nav-tag", "Type kubectl yourself · challenges"));
     pg.addEventListener("click", function (e) { e.preventDefault(); go("playground"); });
     nav.appendChild(pg);
+    nav.appendChild(h("div", "nav-group", "Reference"));
+    var gl = h("a", "nav-item");
+    gl.href = "#";
+    gl.appendChild(h("span", "nav-name", "Glossary"));
+    gl.appendChild(h("span", "nav-tag", "Key terms in plain words · G"));
+    gl.addEventListener("click", function (e) { e.preventDefault(); if (KL.glossary) KL.glossary.open(); });
+    nav.appendChild(gl);
     (KL.SOON || []).forEach(function (s) {
       var a = h("div", "nav-item soon");
       a.appendChild(h("span", "nav-name", s[0]));
@@ -262,11 +269,11 @@
   function renderStory() {
     var L = S.lesson, n = L.steps.length, box = $("story");
     box.innerHTML = "";
-    var st, kicker, title;
-    if (S.step === 0) { st = L.overview; kicker = "Lesson " + L.num + " · " + n + " steps"; title = L.name; }
-    else if (S.step > n) { st = L.outro; kicker = "Done"; title = st.title; }
-    else { st = L.steps[S.step - 1]; kicker = "Step " + S.step + " of " + n; title = st.title; }
-    box.appendChild(h("div", "kicker", kicker));
+    var st, meta, title;
+    if (S.step === 0) { st = L.overview; meta = "Overview · " + n + " steps"; title = L.name; }
+    else if (S.step > n) { st = L.outro; meta = "Summary ✓"; title = st.title; }
+    else { st = L.steps[S.step - 1]; meta = "Step " + S.step + " of " + n; title = st.title; }
+    storyHead("Lesson " + L.num, L.name, meta);
     box.appendChild(h("h2", null, title));
     para(box, st.text);
     if (st.code) codeBlock(box, st.code[0], st.code[1]);
@@ -289,6 +296,7 @@
       }
       box.appendChild(t);
     }
+    if (KL.glossary) KL.glossary.link(box);     // dotted terms: hover = definition, click = Glossary
   }
 
   function renderTerm() {
@@ -312,7 +320,6 @@
     next.textContent = S.step === 0 ? "Start ▶" : S.step > n ? (ix < LESSONS.length - 1 ? "Next lesson ▶" : "Back to start") : S.step === n ? "Finish ▶" : "Next ▶";
     next.classList.toggle("ready", !S.playing);
     $("bReplay").disabled = S.step === 0 || S.step > n;
-    $("bRestart").disabled = S.step === 0 && !done[L.id];
     $("bSpeed").textContent = "Speed: " + SPEEDS[speedIx][1];
     var dots = $("dots");
     dots.innerHTML = "";
@@ -341,18 +348,21 @@
   }
 
   // Bottom panels: drag the grip to resize (saved), double-click to reset, or hide them completely (saved).
+  function storyHead(title, hint, meta) { $("storyTitle").textContent = title; $("storyHint").textContent = hint || ""; $("storyMeta").textContent = meta || ""; }
+  KL.storyHead = storyHead;
+
   function initPanels() {
     var main = document.querySelector("main"), grip = $("grip"), btn = $("bPanels"), DEF = 300;
     function apply() {
-      var hidden = load("kl-panels-hidden", false), bh = load("kl-bottom-h", DEF) || DEF;
+      var hidden = load("kl-panels-hidden", true), bh = load("kl-bottom-h", DEF) || DEF;
       main.classList.toggle("panels-hidden", hidden);
       main.style.setProperty("--bh", bh + "px");
-      btn.textContent = hidden ? "▴ Show panels" : "▾ Hide panels";
+      btn.textContent = hidden ? "▴ Show details" : "▾ Hide details";
     }
-    btn.addEventListener("click", function () { save("kl-panels-hidden", !load("kl-panels-hidden", false)); apply(); });
-    grip.addEventListener("dblclick", function () { if (load("kl-panels-hidden", false)) return; save("kl-bottom-h", DEF); apply(); });
+    btn.addEventListener("click", function () { save("kl-panels-hidden", !load("kl-panels-hidden", true)); apply(); });
+    grip.addEventListener("dblclick", function () { if (load("kl-panels-hidden", true)) return; save("kl-bottom-h", DEF); apply(); });
     grip.addEventListener("pointerdown", function (e) {
-      if (load("kl-panels-hidden", false)) return;
+      if (load("kl-panels-hidden", true)) return;
       e.preventDefault();
       try { grip.setPointerCapture(e.pointerId); } catch (x) {}
       grip.classList.add("dragging"); document.body.classList.add("resizing");
@@ -412,7 +422,7 @@
       save("kl-bottom-h", null); save("kl-panels-hidden", false);
       document.querySelector("main").style.setProperty("--bh", "300px");
       document.querySelector("main").classList.remove("panels-hidden");
-      $("bPanels").textContent = "▾ Hide panels";
+      $("bPanels").textContent = "▾ Hide details";
     });
   }
 
@@ -422,9 +432,34 @@
   }
 
   KL.init = function () {
-    LESSONS.forEach(function (l, i) { l.num = i + 1; });
+    // Lesson 0 (the intro) keeps every other lesson's number the same
+    var base = LESSONS[0] && LESSONS[0].id === "intro" ? 0 : 1;
+    LESSONS.forEach(function (l, i) { l.num = i + base; });
     view = new KL.View($("scene"), function (key) { pick(key); });
     view.speed = SPEEDS[speedIx][0];
+    var page2 = new KL.ObjView($("scene2"), function (key) { pick(key); });
+    view.attach(page2);
+    function setPage(n) {
+      n = n === 2 ? 2 : 1; save("kl-page", n);
+      $("sceneHint").textContent = n === 2 ? "what exists and how it links" : "who talks to whom: requests, etcd writes, watch events";
+      document.querySelector(".scene-wrap").classList.toggle("page2", n === 2);
+      [].forEach.call(document.querySelectorAll(".pager-b"), function (b) { var on = +b.dataset.page === n; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+      page2.show(n === 2);
+      if (S.sim) refresh();
+    }
+    [].forEach.call(document.querySelectorAll(".pager-b"), function (b) { b.addEventListener("click", function () { setPage(+b.dataset.page); }); });
+    document.addEventListener("keydown", function (e) {
+      if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.key === "1" || e.key === "2") setPage(+e.key);
+    });
+    setPage(load("kl-page", 1));
+    function setLegend(on) {
+      save("kl-legend", !!on);
+      document.querySelector(".scene-wrap").classList.toggle("show-legend", !!on);
+      $("bLegend").textContent = on ? "Legend ▴" : "Legend ▾";
+    }
+    $("bLegend").addEventListener("click", function () { setLegend(!load("kl-legend", false)); });
+    setLegend(load("kl-legend", false));
     panels = new KL.Panels({
       tabs: [].slice.call(document.querySelectorAll(".tab")),
       evBody: $("evBody"), evWrap: $("evWrap"), evCount: $("evCount"),
@@ -433,7 +468,7 @@
     });
     panels.onSelect = pick;
     function pick(key) { S.selected = key; panels.selected = key; view.select(key); if (S.sim) { panels.renderObjects(S.sim); panels.renderYaml(S.sim); } }
-    KL.app = { go: go, state: S, view: view, panels: panels, runQueue: runQueue, refresh: refresh };
+    KL.app = { go: go, state: S, view: view, page2: page2, panels: panels, runQueue: runQueue, refresh: refresh };
     $("pgReset").addEventListener("click", function () { KL.pg.reset(); });
     $("pgWait").addEventListener("click", function () { KL.pg.wait(); });
     $("pgSkip").addEventListener("click", function () { KL.pg.skip(); });
@@ -441,18 +476,14 @@
     $("bNext").addEventListener("click", next);
     initPanels();
     initSplits();
-    $("bResetProgress").addEventListener("click", function () {
-      if (!confirm("Clear the check marks on all lessons?")) return;
-      done = {}; save("kl-done", done); renderNav();
+    // Restart all lessons: every check mark cleared, back to lesson 1's overview with a fresh cluster.
+    $("bRestartAll").addEventListener("click", function () {
+      if (!confirm("Restart all lessons? This clears every check mark and goes back to lesson 1.")) return;
+      done = {}; save("kl-done", done);
+      go(LESSONS[0].id, 0, true);
     });
     $("bPrev").addEventListener("click", prev);
     $("bReplay").addEventListener("click", replay);
-    // Restart = start this lesson over: fresh cluster, back to the overview, and its check mark removed.
-    $("bRestart").addEventListener("click", function () {
-      if (!S.lesson) return;
-      delete done[S.lesson.id]; save("kl-done", done);
-      go(S.lesson.id, 0, true);
-    });
     $("bSpeed").addEventListener("click", function () {
       speedIx = (speedIx + 1) % SPEEDS.length; save("kl-speed", speedIx);
       view.speed = SPEEDS[speedIx][0]; renderControls();

@@ -47,16 +47,19 @@ var KL = window.KL = window.KL || {};
 
   var CLUSTER_DOMAIN = "cluster.local";
   var PLURAL = { Deployment: "deployments", ReplicaSet: "replicasets", Pod: "pods", Node: "minions", Service: "services", EndpointSlice: "endpointslices",
-    ConfigMap: "configmaps", Secret: "secrets", Ingress: "ingress", IngressClass: "ingressclasses", HorizontalPodAutoscaler: "horizontalpodautoscalers" };
+    ConfigMap: "configmaps", Secret: "secrets", Ingress: "ingress", IngressClass: "ingressclasses", HorizontalPodAutoscaler: "horizontalpodautoscalers",
+    PersistentVolumeClaim: "persistentvolumeclaims", PersistentVolume: "persistentvolumes", StorageClass: "storageclasses", NetworkPolicy: "networkpolicies" };
   var API_PATH = {
     Pod: "/api/v1/namespaces/{ns}/pods", Service: "/api/v1/namespaces/{ns}/services",
     Deployment: "/apis/apps/v1/namespaces/{ns}/deployments", ReplicaSet: "/apis/apps/v1/namespaces/{ns}/replicasets",
     EndpointSlice: "/apis/discovery.k8s.io/v1/namespaces/{ns}/endpointslices", Node: "/api/v1/nodes",
     ConfigMap: "/api/v1/namespaces/{ns}/configmaps", Secret: "/api/v1/namespaces/{ns}/secrets",
     Ingress: "/apis/networking.k8s.io/v1/namespaces/{ns}/ingresses", IngressClass: "/apis/networking.k8s.io/v1/ingressclasses",
-    HorizontalPodAutoscaler: "/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers"
+    HorizontalPodAutoscaler: "/apis/autoscaling/v2/namespaces/{ns}/horizontalpodautoscalers",
+    PersistentVolumeClaim: "/api/v1/namespaces/{ns}/persistentvolumeclaims", PersistentVolume: "/api/v1/persistentvolumes",
+    StorageClass: "/apis/storage.k8s.io/v1/storageclasses", NetworkPolicy: "/apis/networking.k8s.io/v1/namespaces/{ns}/networkpolicies"
   };
-  var CLUSTER_SCOPED = { Node: 1, IngressClass: 1 };
+  var CLUSTER_SCOPED = { Node: 1, IngressClass: 1, PersistentVolume: 1, StorageClass: 1 };
   function apiPath(kind, ns, name) { return API_PATH[kind].replace("{ns}", ns || "default") + (name ? "/" + name : ""); }
   KL.apiPath = apiPath;
   KL.clusterScoped = CLUSTER_SCOPED;
@@ -207,6 +210,26 @@ var KL = window.KL = window.KL || {};
       if (obj.spec.minReplicas == null) obj.spec.minReplicas = 1;
       if (!obj.status) obj.status = { currentReplicas: 0, desiredReplicas: 0 };
     }
+    // PVC: the DefaultStorageClass admission plugin fills in storageClassName; pvc-protection adds its finalizer.
+    if (obj.kind === "PersistentVolumeClaim") {
+      if (obj.spec.storageClassName === undefined) {
+        var dsc = sim.list("StorageClass").filter(function (c) { return (c.metadata.annotations || {})["storageclass.kubernetes.io/is-default-class"] === "true"; })[0];
+        if (dsc) obj.spec.storageClassName = dsc.metadata.name;
+      }
+      obj.spec.volumeMode = obj.spec.volumeMode || "Filesystem";
+      obj.spec.accessModes = obj.spec.accessModes || ["ReadWriteOnce"];
+      obj.metadata.finalizers = obj.metadata.finalizers || ["kubernetes.io/pvc-protection"];
+      if (!obj.status) obj.status = { phase: "Pending" };
+    }
+    if (obj.kind === "PersistentVolume") {
+      obj.spec.volumeMode = obj.spec.volumeMode || "Filesystem";
+      obj.metadata.finalizers = obj.metadata.finalizers || ["kubernetes.io/pv-protection"];
+      if (!obj.status) obj.status = { phase: "Pending" };
+    }
+    if (obj.kind === "NetworkPolicy") {
+      obj.spec.podSelector = obj.spec.podSelector || {};
+      if (!obj.spec.policyTypes) obj.spec.policyTypes = ["Ingress"].concat(obj.spec.egress ? ["Egress"] : []);
+    }
   }
 
   // Defaults as the API server would set them (used by `kubectl apply` to compare with what's stored).
@@ -251,6 +274,15 @@ var KL = window.KL = window.KL || {};
       }
       var grace = obj.spec.terminationGracePeriodSeconds != null ? obj.spec.terminationGracePeriodSeconds : 30;
       this.update(obj, by, function (o) { o.metadata.deletionTimestamp = iso(self.t + grace); o.metadata.deletionGracePeriodSeconds = grace; }, { reply: reply });
+      return;
+    }
+    // Objects with finalizers only get a deletionTimestamp; the controller that owns the finalizer removes them later.
+    if ((obj.metadata.finalizers || []).length) {
+      if (obj.metadata.deletionTimestamp) {
+        if (reply) this.send({ from: "api", to: reply.to, tone: "reply", label: reply.label, apply: function () { self.print(reply.out); } });
+        return;
+      }
+      this.update(obj, by, function (o) { o.metadata.deletionTimestamp = iso(self.t); o.metadata.deletionGracePeriodSeconds = 0; }, { reply: reply });
       return;
     }
     this.remove(obj, by, reply);
@@ -817,8 +849,9 @@ var KL = window.KL = window.KL || {};
   }
   KL.podsOn = podsOn;
   // Filter nodes that can run the pod, then score the rest (spread pods of the same owner, then least busy).
-  function pickNode(sim, pod, tentative) {
-    var nodes = sim.list("Node"), reasons = { taint: 0, cpu: 0, unsched: 0, notready: 0 }, taintKeys = {};
+  // pin: the node a bound local PersistentVolume lives on (PV nodeAffinity), checked last like the VolumeBinding plugin
+  function pickNode(sim, pod, tentative, pin) {
+    var nodes = sim.list("Node"), reasons = { taint: 0, cpu: 0, unsched: 0, notready: 0, volaff: 0 }, taintKeys = {};
     var need = podCpu(pod);
     var feasible = nodes.filter(function (n) {
       if (n.spec.unschedulable) { reasons.unsched++; return false; }
@@ -828,6 +861,7 @@ var KL = window.KL = window.KL || {};
       if (!ready || ready.status !== "True") { reasons.notready++; return false; }
       var used = podsOn(sim, n.metadata.name, tentative).reduce(function (a, p) { return a + podCpu(p); }, 0);
       if (used + need > cpuMilli(n.status.allocatable.cpu)) { reasons.cpu++; return false; }
+      if (pin && n.metadata.name !== pin) { reasons.volaff++; return false; }
       return true;
     });
     if (!feasible.length) {
@@ -836,6 +870,7 @@ var KL = window.KL = window.KL || {};
       if (reasons.cpu) parts.push(reasons.cpu + " Insufficient cpu");
       if (reasons.unsched) parts.push(reasons.unsched + " node(s) were unschedulable");
       if (reasons.notready) parts.push(reasons.notready + " node(s) had untolerated taint {node.kubernetes.io/not-ready: }");
+      if (reasons.volaff) parts.push(reasons.volaff + " node(s) had volume node affinity conflict");
       return { node: null, why: "0/" + nodes.length + " nodes are available: " + parts.join(", ") + ". preemption: 0/" + nodes.length + " nodes are available: " + (nodes.length - reasons.cpu) + " Preemption is not helpful for scheduling, " + reasons.cpu + " No preemption victims found for incoming pod." };
     }
     var ow = owner(pod), score = function (n) {
@@ -852,6 +887,8 @@ var KL = window.KL = window.KL || {};
     // Freed capacity (a pod deleted somewhere) may let a Pending pod fit, so deletions wake the scheduler too.
     interest: function (w, sim) {
       if (w.obj.kind === "Node") return true;
+      // a PVC getting bound (or created) can unblock a pod that waits for its volume
+      if (w.obj.kind === "PersistentVolumeClaim") return sim.list("Pod").some(function (p) { return !p.spec.nodeName && !p.metadata.deletionTimestamp; });
       if (w.obj.kind !== "Pod") return false;
       if (!w.obj.spec.nodeName && !w.obj.metadata.deletionTimestamp && w.type !== "DELETED") return true;
       return w.type === "DELETED" && sim.list("Pod").some(function (p) { return !p.spec.nodeName; });
@@ -860,7 +897,9 @@ var KL = window.KL = window.KL || {};
       var ctl = this, tentative = {};
       sim.list("Pod").forEach(function (p) {
         if (p.spec.nodeName || p.metadata.deletionTimestamp || sim.expect["bind:" + p.metadata.uid]) return;
-        var res = pickNode(sim, p, tentative);
+        var vol = KL.podVolumes ? KL.podVolumes(sim, p) : null;
+        if (vol && vol.waiting) return;                 // node chosen; waiting for the provisioner + binding
+        var res = vol && vol.error ? { node: null, why: "0/" + sim.list("Node").length + " nodes are available: " + vol.error + ". preemption: 0/" + sim.list("Node").length + " nodes are available: " + sim.list("Node").length + " Preemption is not helpful for scheduling." } : pickNode(sim, p, tentative, vol && vol.pin);
         if (!res.node) {
           if (sim.expect["fs:" + p.metadata.uid] === res.why) return;
           sim.expect["fs:" + p.metadata.uid] = res.why;
@@ -869,6 +908,25 @@ var KL = window.KL = window.KL || {};
         }
         var node = res.node, pod = p;
         (tentative[node] = tentative[node] || []).push(p);
+        delete sim.expect["fs:" + p.metadata.uid];
+        // WaitForFirstConsumer: the claim gets a volume only now, on the node picked for its first pod.
+        // The scheduler writes that node onto the PVC and binds the pod once the PVC is Bound.
+        if (vol && vol.unbound.length) {
+          sim.expect["bind:" + p.metadata.uid] = 1;
+          sim.send({
+            from: "sched", to: "api", tone: "sched", label: "PATCH pvc: selected-node",
+            sub: vol.unbound.map(function (c) { return c.metadata.name; }).join(", ") + " → " + node.replace("kind-", "") + " (for " + pod.metadata.name.split("-").pop() + ")",
+            apply: function () {
+              delete sim.expect["bind:" + pod.metadata.uid];
+              vol.unbound.forEach(function (c) {
+                if (sim.get("PersistentVolumeClaim", c.metadata.namespace, c.metadata.name) !== c) return;
+                sim.update(c, ctl.name, function (o) { o.metadata.annotations = Object.assign({}, o.metadata.annotations, { "volume.kubernetes.io/selected-node": node }); });
+              });
+            },
+            log: { who: ctl.label, verb: "PATCH", path: apiPath("PersistentVolumeClaim", pod.metadata.namespace, vol.unbound[0].metadata.name), code: 200 }
+          });
+          return;
+        }
         sim.expect["bind:" + p.metadata.uid] = 1;
         sim.send({
           from: "sched", to: "api", tone: "sched", key: "bind",
@@ -1018,6 +1076,7 @@ var KL = window.KL = window.KL || {};
 
     function start(sim, pod) {
       pod._stage = "creating";
+      if (KL.attachDisks) KL.attachDisks(sim, pod);
       var c = pod.spec.containers[0];
       report(sim, pod, "status: ContainerCreating", 0, function () {
         if (!cached(sim, c.image) || c.imagePullPolicy === "Always") sim.event("Normal", "Pulling", pod, "kubelet", 'Pulling image "' + c.image + '"');
@@ -1053,6 +1112,7 @@ var KL = window.KL = window.KL || {};
       }
       pod._files = {};
       r.vols.forEach(function (v) { var src = sim.get(v.kind, ns, v.name); pod._files[v.vol] = src ? dataOf(src) : {}; });
+      if (KL.attachDisks) KL.attachDisks(sim, pod);
       pull(sim, pod);
     }
     // A mounted ConfigMap/Secret changed: the kubelet rewrites the files on its next periodic sync of the pod
@@ -1422,6 +1482,7 @@ var KL = window.KL = window.KL || {};
     sim.seed({ apiVersion: "v1", kind: "ConfigMap", metadata: { name: "kube-root-ca.crt", namespace: "default", uid: "5c0e7a1d-2b9f-4e61-8a3c-0d4f6b1e9a72", annotations: { "kubernetes.io/description": "Contains a CA bundle that can be used to verify the kube-apiserver when using internal endpoints such as the internal service IP or kubernetes.default.svc. No other usage is guaranteed across distributions of Kubernetes clusters." } },
       data: { "ca.crt": "-----BEGIN CERTIFICATE-----  (kind's cluster CA)  -----END CERTIFICATE-----" } }, age);
 
+    if (KL.seedExtras) KL.seedExtras(sim);   // fixed names/uids only: no random draws
     sim.addons = {};      // ingress: "starting" | "ready", metrics: "starting" | "ready"
     sim.controllers = [deploymentController, replicaSetController, endpointSliceController, garbageCollector, scheduler]
       .concat(KL.extraControllers ? KL.extraControllers() : [])

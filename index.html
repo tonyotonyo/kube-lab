@@ -40,16 +40,28 @@
     </div>
     <nav id="nav" aria-label="Lessons"></nav>
     <div class="side-foot">
-      <div class="progress-row"><span id="progress"></span><button id="bResetProgress" class="link-btn" title="Clear all lesson check marks">Reset progress</button></div>
-      <div class="keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>R</kbd> replay</div>
+      <div class="progress-row"><span id="progress"></span></div>
+      <button id="bRestartAll" class="btn restart-all" title="Clear every check mark and start again from lesson 1 with a fresh cluster">↺ Restart all lessons</button>
+      <div class="keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>R</kbd> replay · <kbd>1</kbd> <kbd>2</kbd> page · <kbd>G</kbd> glossary</div>
     </div>
   </aside>
 
   <main>
     <section class="stage">
       <div class="scene-wrap panel">
-        <svg id="scene" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cluster diagram"></svg>
-        <div id="clock" class="clock"></div>
+        <div class="pane-head">
+          <b class="pane-title">Cluster</b><span id="sceneHint" class="pane-hint"></span>
+          <span class="spacer"></span>
+          <div id="clock" class="clock"></div>
+          <div class="pager" role="tablist" aria-label="Diagram page">
+            <button class="pager-b" data-page="1" role="tab" title="How requests and watch events travel between components (key 1)">① Data flow</button>
+            <button class="pager-b" data-page="2" role="tab" title="The objects (Deployments, Pods, Services, Secrets, PVCs …) and how they link (key 2)">② Object map</button>
+          </div>
+          <button id="bLegend" class="link-btn legend-btn" title="What the colors and lines mean">Legend ▾</button>
+        </div>
+        <div class="scene-body">
+        <svg id="scene" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cluster diagram: data flow"></svg>
+        <svg id="scene2" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cluster diagram: object map"></svg>
         <div class="legend">
           <span class="lg tone-kubectl"><i></i>kubectl</span>
           <span class="lg tone-ctrl"><i></i>controllers</span>
@@ -60,16 +72,19 @@
           <span class="lg tone-reply"><i></i>reply</span>
           <span class="lg tone-net"><i></i>network packet</span>
         </div>
+        </div>
       </div>
       <div class="split split-x" id="splitStory" title="Drag to resize · double-click to reset"></div>
-      <article id="story" class="story panel" aria-live="polite"></article>
+      <article class="story-panel panel">
+        <div class="pane-head"><b class="pane-title" id="storyTitle">Lesson</b><span id="storyHint" class="pane-hint"></span><span class="spacer"></span><span id="storyMeta" class="pane-meta"></span></div>
+        <div id="story" class="story" aria-live="polite"></div>
+      </article>
     </section>
 
     <div class="controls">
       <button id="bPrev" class="btn">◀ Back</button>
       <button id="bNext" class="btn primary">Start ▶</button>
       <button id="bReplay" class="btn" title="Play this step again">↻ Replay</button>
-      <button id="bRestart" class="btn" title="Start this lesson over from the beginning with a fresh cluster">↺ Restart lesson</button>
       <div id="dots" class="dots"></div>
       <button id="pgReset" class="btn pg-btn" title="Start over with a fresh cluster">↺ Reset cluster</button>
       <button id="pgWait" class="btn pg-btn" title="Let cluster time move on 30 seconds (back-offs, restarts)">⏩ +30s</button>
@@ -82,12 +97,13 @@
     <div class="bottom-bar" id="bottomBar">
       <button id="bLayout" class="link-btn layout-btn" title="Put every panel back to its default size">Reset layout</button>
       <div class="grip" id="grip" title="Drag to resize the panels · double-click to reset"><span></span></div>
-      <button id="bPanels" class="link-btn panels-btn" title="Hide or show the Events / API calls / Objects panels">▾ Hide panels</button>
+      <button id="bPanels" class="link-btn panels-btn" title="Show or hide the detail panels: What happened (events, API calls) and the Inspector (YAML)">▾ Hide details</button>
     </div>
 
     <section class="bottom">
       <div class="panel feed">
         <div class="pane-head">
+          <b class="pane-title">What happened</b>
           <button class="tab" data-tab="events">Events <span id="evCount" class="muted"></span></button>
           <button class="tab" data-tab="api">API calls <span id="apiCount" class="muted"></span></button>
         </div>
@@ -100,7 +116,7 @@
       </div>
       <div class="split split-x" id="splitObj" title="Drag to resize · double-click to reset"></div>
       <div class="panel objects">
-        <div class="pane-head"><b>Objects</b><span id="yamlHead" class="muted mono"></span></div>
+        <div class="pane-head"><b class="pane-title">Inspector</b><span id="yamlHead" class="muted mono"></span><span id="inspHint" class="pane-hint">objects in default and their YAML</span></div>
         <div class="obj-grid">
           <div id="objList" class="obj-list"></div>
           <div class="split split-x split-thin" id="splitList" title="Drag to resize · double-click to reset"></div>
@@ -114,11 +130,11 @@
 
 <script>
   klLoad([
-    "js/sim.js", "js/addons.js", "js/kubectl.js", "js/yaml.js", "js/view.js", "js/panels.js", "js/player.js", "js/playground.js",
+    "js/sim.js", "js/addons.js", "js/storage.js", "js/netpol.js", "js/kubectl.js", "js/yaml.js", "js/icons.js", "js/view.js", "js/objview.js", "js/panels.js", "js/player.js", "js/playground.js", "js/glossary.js",
     // Lesson order here = lesson numbers.
-    "lessons/01-tour.js", "lessons/02-deployment.js", "lessons/03-self-healing.js", "lessons/04-scaling.js",
+    "lessons/00-intro.js", "lessons/01-tour.js", "lessons/02-deployment.js", "lessons/03-self-healing.js", "lessons/04-scaling.js",
     "lessons/05-rolling-update.js", "lessons/06-services.js", "lessons/07-node-trouble.js", "lessons/08-probes-limits.js",
-    "lessons/09-config-secrets.js", "lessons/10-ingress.js", "lessons/11-hpa.js",
+    "lessons/09-config-secrets.js", "lessons/10-ingress.js", "lessons/11-hpa.js", "lessons/12-storage.js", "lessons/13-network-policy.js",
     "lessons/coming-soon.js"
   ]);
 </script>

@@ -10,7 +10,8 @@
     overview: {
       text: [
         "A Kubernetes cluster is a control plane (the brain) plus worker nodes (where your containers run). This picture is a kind cluster: Kubernetes running inside Docker on your Mac, with one control-plane node and three workers.",
-        "Step through to meet each part. The one idea to keep: every component talks only to the API server, and the API server is the only one that talks to etcd."
+        "Step through to meet each part. The one idea to keep: every component talks only to the API server, and the API server is the only one that talks to etcd.",
+        "Reading the screen: Cluster (left) is the picture, with two views: ① Data flow and ② Object map. Lesson (right) tells the story of each step. Two more panels sit below, hidden at first: What happened (events and API calls) and Inspector (any object’s YAML). Open them with ▴ Show details when you want to dig in."
       ],
       facts: [["Cluster", "kind: 1 control plane + 3 workers"], ["Control plane", "API server, etcd, scheduler, controller manager"], ["Every node", "kubelet + kube-proxy"], ["Source", "kubernetes.io → Concepts → Components"]]
     },

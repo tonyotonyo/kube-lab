@@ -17,14 +17,24 @@
     secret: "Secret", secrets: "Secret",
     ing: "Ingress", ingress: "Ingress", ingresses: "Ingress",
     ingressclass: "IngressClass", ingressclasses: "IngressClass",
-    hpa: "HorizontalPodAutoscaler", horizontalpodautoscaler: "HorizontalPodAutoscaler", horizontalpodautoscalers: "HorizontalPodAutoscaler"
+    hpa: "HorizontalPodAutoscaler", horizontalpodautoscaler: "HorizontalPodAutoscaler", horizontalpodautoscalers: "HorizontalPodAutoscaler",
+    pvc: "PersistentVolumeClaim", persistentvolumeclaim: "PersistentVolumeClaim", persistentvolumeclaims: "PersistentVolumeClaim",
+    pv: "PersistentVolume", persistentvolume: "PersistentVolume", persistentvolumes: "PersistentVolume",
+    sc: "StorageClass", storageclass: "StorageClass", storageclasses: "StorageClass",
+    netpol: "NetworkPolicy", networkpolicy: "NetworkPolicy", networkpolicies: "NetworkPolicy"
   };
   var TYPE = { Pod: "pod", Deployment: "deployment.apps", ReplicaSet: "replicaset.apps", Node: "node", Event: "event", Service: "service", EndpointSlice: "endpointslice.discovery.k8s.io",
-    ConfigMap: "configmap", Secret: "secret", Ingress: "ingress.networking.k8s.io", IngressClass: "ingressclass.networking.k8s.io", HorizontalPodAutoscaler: "horizontalpodautoscaler.autoscaling" };
+    ConfigMap: "configmap", Secret: "secret", Ingress: "ingress.networking.k8s.io", IngressClass: "ingressclass.networking.k8s.io", HorizontalPodAutoscaler: "horizontalpodautoscaler.autoscaling",
+    PersistentVolumeClaim: "persistentvolumeclaim", PersistentVolume: "persistentvolume", StorageClass: "storageclass.storage.k8s.io", NetworkPolicy: "networkpolicy.networking.k8s.io" };
   var LIST = { Pod: "PodList", Deployment: "DeploymentList", ReplicaSet: "ReplicaSetList", Node: "NodeList", Event: "EventList", Service: "ServiceList", EndpointSlice: "EndpointSliceList",
-    ConfigMap: "ConfigMapList", Secret: "SecretList", Ingress: "IngressList", IngressClass: "IngressClassList", HorizontalPodAutoscaler: "HorizontalPodAutoscalerList" };
+    ConfigMap: "ConfigMapList", Secret: "SecretList", Ingress: "IngressList", IngressClass: "IngressClassList", HorizontalPodAutoscaler: "HorizontalPodAutoscalerList",
+    PersistentVolumeClaim: "PersistentVolumeClaimList", PersistentVolume: "PersistentVolumeList", StorageClass: "StorageClassList", NetworkPolicy: "NetworkPolicyList" };
   // "deployments.apps", "ingresses.networking.k8s.io" … as in NotFound errors
-  function resName(kind) { var t = TYPE[kind].split("."), r = t[0] + (/s$/.test(t[0]) ? "es" : "s"); return [r].concat(t.slice(1)).join("."); }
+  function resName(kind) { var t = TYPE[kind].split("."), r = /s$/.test(t[0]) ? t[0] + "es" : /y$/.test(t[0]) ? t[0].slice(0, -1) + "ies" : t[0] + "s"; return [r].concat(t.slice(1)).join("."); }
+  var MODES = { ReadWriteOnce: "RWO", ReadOnlyMany: "ROX", ReadWriteMany: "RWX", ReadWriteOncePod: "RWOP" };
+  function modes(a) { return (a || []).map(function (m) { return MODES[m] || m; }).join(","); }
+  KL.accessModes = modes;
+  function selText(sel) { var m = (sel || {}).matchLabels || {}, k = Object.keys(m); return k.length ? k.map(function (x) { return x + "=" + m[x]; }).join(",") : "<none>"; }
   function path(kind, ns, name) { return kind === "Event" ? "/api/v1/namespaces/" + ns + "/events" : KL.apiPath(kind, ns, name); }
 
   function age(s) {
@@ -143,6 +153,34 @@
         var x = [prefix + h.metadata.name, h.spec.scaleTargetRef.kind + "/" + h.spec.scaleTargetRef.name, hpaTargets(h), h.spec.minReplicas, h.spec.maxReplicas, h.status.currentReplicas || 0, age(now - h._t)];
         return nsCol ? [h.metadata.namespace].concat(x) : x;
       });
+    } else if (kind === "PersistentVolumeClaim") {
+      head = ["NAME", "STATUS", "VOLUME", "CAPACITY", "ACCESS MODES", "STORAGECLASS", "VOLUMEATTRIBUTESCLASS", "AGE"];
+      if (wide) head.push("VOLUMEMODE");
+      rows = list.map(function (c) {
+        var x = [prefix + c.metadata.name, c.metadata.deletionTimestamp ? "Terminating" : c.status.phase, c.spec.volumeName || "", (c.status.capacity || {}).storage || "",
+          modes(c.status.accessModes), c.spec.storageClassName || "", "<unset>", age(now - c._t)];
+        if (wide) x.push(c.spec.volumeMode);
+        return nsCol ? [c.metadata.namespace].concat(x) : x;
+      });
+    } else if (kind === "PersistentVolume") {
+      head = ["NAME", "CAPACITY", "ACCESS MODES", "RECLAIM POLICY", "STATUS", "CLAIM", "STORAGECLASS", "VOLUMEATTRIBUTESCLASS", "REASON", "AGE"];
+      rows = list.map(function (v) {
+        var ref = v.spec.claimRef;
+        return [prefix + v.metadata.name, v.spec.capacity.storage, modes(v.spec.accessModes), v.spec.persistentVolumeReclaimPolicy, v.metadata.deletionTimestamp ? "Terminating" : v.status.phase,
+          ref ? ref.namespace + "/" + ref.name : "", v.spec.storageClassName || "", "<unset>", "", age(now - v._t)];
+      });
+    } else if (kind === "StorageClass") {
+      head = ["NAME", "PROVISIONER", "RECLAIMPOLICY", "VOLUMEBINDINGMODE", "ALLOWVOLUMEEXPANSION", "AGE"];
+      rows = list.map(function (c) {
+        var def = (c.metadata.annotations || {})["storageclass.kubernetes.io/is-default-class"] === "true";
+        return [prefix + c.metadata.name + (def ? " (default)" : ""), c.provisioner, c.reclaimPolicy || "Delete", c.volumeBindingMode || "Immediate", !!c.allowVolumeExpansion, age(now - c._t)];
+      });
+    } else if (kind === "NetworkPolicy") {
+      head = ["NAME", "POD-SELECTOR", "AGE"];
+      rows = list.map(function (n) {
+        var x = [prefix + n.metadata.name, selText(n.spec.podSelector), age(now - n._t)];
+        return nsCol ? [n.metadata.namespace].concat(x) : x;
+      });
     } else if (kind === "Node") {
       head = ["NAME", "STATUS", "ROLES", "AGE", "VERSION"];
       if (wide) head = head.concat(["INTERNAL-IP", "EXTERNAL-IP", "OS-IMAGE", "KERNEL-VERSION", "CONTAINER-RUNTIME"]);
@@ -155,6 +193,10 @@
         if (wide) r = r.concat([n.status.addresses[0].address, "<none>", n.status.nodeInfo.osImage, n.status.nodeInfo.kernelVersion, n.status.nodeInfo.containerRuntimeVersion]);
         return r;
       });
+    }
+    if (o.showLabels) {
+      head = head.concat(["LABELS"]);
+      rows = rows.map(function (r, i) { var l = list[i].metadata.labels || {}, k = Object.keys(l).sort(); return r.concat([k.length ? k.map(function (x) { return x + "=" + l[x]; }).join(",") : "<none>"]); });
     }
     if (nsCol) head = ["NAMESPACE"].concat(head);
     return [head].concat(rows);
@@ -226,11 +268,12 @@
       request(sim, "GET", "GET " + (spec === "all" ? "all" : kinds.map(function (k) { return k.toLowerCase() + "s"; }).join(",")), paths[0] + (paths.length > 1 ? " …" : ""), 200, function () {
         var out = [], multi = kinds.length > 1;
         kinds.forEach(function (k) {
-          var rows = rowsFor(sim, k, { ns: ns, wide: p.flags.o === "wide", all: p.flags.A, prefix: multi, sel: sel });
+          var rows = rowsFor(sim, k, { ns: ns, wide: p.flags.o === "wide", all: p.flags.A, prefix: multi, sel: sel, showLabels: p.flags["show-labels"] });
           if (!rows) { if (!multi) out.push("No resources found in " + ns + " namespace."); return; }
           if (out.length) out.push("");
           out = out.concat(table(rows));
         });
+        if (multi && !out.length) out.push("No resources found in " + ns + " namespace.");
         return out;
       }, "200 " + kinds.map(function (k) { return LIST[k]; }).join(", "));
       return;
@@ -269,9 +312,13 @@
         return;
       }
       if (!obj) { notFound(sim, tg.kind, tg.name); return; }
+      var dout = [TYPE[tg.kind] + ' "' + tg.name + '" deleted'];
+      // kubectl delete waits until the object is really gone; a PVC still used by a pod stays (finalizer)
+      if (tg.kind === "PersistentVolumeClaim" && KL.pvcUsers && KL.pvcUsers(sim, obj).length)
+        dout.push("(kubectl keeps waiting here: the kubernetes.io/pvc-protection finalizer holds the PVC while " + KL.pvcUsers(sim, obj).map(function (x) { return x.metadata.name; }).join(", ") + " uses it; press Ctrl+C to stop waiting)");
       sim.send({
         from: "kubectl", to: "api", tone: "kubectl", label: "DELETE " + tg.kind.toLowerCase(), sub: path(tg.kind, ns, tg.name),
-        apply: function () { sim.del(obj, "kubectl", { to: "kubectl", label: "200 OK", out: TYPE[tg.kind] + ' "' + tg.name + '" deleted' }); },
+        apply: function () { sim.del(obj, "kubectl", { to: "kubectl", label: "200 OK", out: dout }); },
         log: { who: "kubectl", verb: "DELETE", path: path(tg.kind, ns, tg.name), code: 200 }
       });
       return;
@@ -384,7 +431,9 @@
     // ---------------- run (a single pod)
     if (verb === "run") {
       var pname = p.args[1], image = p.flags.image;
-      var pod = { apiVersion: "v1", kind: "Pod", metadata: { name: pname, namespace: ns, labels: { run: pname } },
+      var plabels = { run: pname };
+      if (p.flags.labels) { plabels = {}; p.flags.labels.split(",").forEach(function (kv) { var q = kv.split("="); plabels[q[0]] = q.slice(1).join("="); }); }
+      var pod = { apiVersion: "v1", kind: "Pod", metadata: { name: pname, namespace: ns, labels: plabels },
         spec: { containers: [{ name: pname, image: image }] } };
       if (/^(Never|OnFailure)$/.test(p.flags.restart || "")) pod.spec.restartPolicy = p.flags.restart;
       if (p.rest) pod.spec.containers[0][p.flags.command ? "command" : "args"] = p.rest;
@@ -440,7 +489,7 @@
           sim.send({
             from: "api", to: "kubelet:" + node, tone: "kubectl", label: "exec stream", sub: "run: " + cmd.slice(0, 32),
             apply: function () {
-              if (url) { netCall(sim, xp, me, node, url[1], url[2] ? +url[2] : 80); return; }
+              if (url) { netCall(sim, xp, me, node, url[1], url[2] ? +url[2] : 80, { timeout: /--timeout|\s-T\s/.test(cmd) }); return; }
               var outp = execOutput(sim, xp, p.rest || []);
               sim.send({ from: "kubelet:" + node, to: "kubectl", via: ["api"], tone: "reply", label: "output", sub: cmd.slice(0, 32), apply: function () { sim.print(outp); } });
             }
@@ -450,6 +499,7 @@
       });
       return;
     }
+    if (verb === "label") { labelCmd(sim, p, ns); return; }
     if (verb === "create" && p.args[1] === "deployment") { createDeployment(sim, p, ns); return; }
     if (verb === "create" && (p.args[1] === "configmap" || p.args[1] === "cm" || p.args[1] === "secret")) { createConfig(sim, p, ns); return; }
     if (verb === "patch") { patchCmd(sim, p, ns); return; }
@@ -500,6 +550,21 @@
     } else if (kind === "ConfigMap" || kind === "Secret") {
       KL.withDefaults(sim, want);
       if (canon(want.data || {}) !== canon(existing.data || {})) change = function (o) { o.data = want.data; };
+    } else if (kind === "PersistentVolumeClaim") {
+      KL.withDefaults(sim, want);
+      var req = function (x) { return (((x.spec.resources || {}).requests) || {}).storage; };
+      if (canon(want.spec.accessModes) !== canon(existing.spec.accessModes) || want.spec.storageClassName !== existing.spec.storageClassName || req(want) !== req(existing)) {
+        sim.print('The PersistentVolumeClaim "' + name + '" is invalid: spec: Forbidden: spec is immutable after creation except resources.requests and volumeAttributesClassName for bound claims' + (req(want) !== req(existing) ? " (and in Kube Lab: the standard StorageClass has allowVolumeExpansion: false)" : ""));
+        return;
+      }
+    } else if (kind === "StorageClass") {
+      if (canon([want.provisioner, want.reclaimPolicy, want.volumeBindingMode]) !== canon([existing.provisioner, existing.reclaimPolicy, existing.volumeBindingMode])) {
+        sim.print('The StorageClass "' + name + '" is invalid: parameters, provisioner, reclaimPolicy and volumeBindingMode are immutable (Forbidden: updates to these fields are forbidden)');
+        return;
+      }
+    } else if (kind === "NetworkPolicy") {
+      KL.withDefaults(sim, want);
+      if (canon(want.spec) !== canon(existing.spec)) change = function (o) { o.spec = want.spec; };
     } else if (kind === "Ingress" || kind === "HorizontalPodAutoscaler") {
       KL.withDefaults(sim, want);
       if (canon(want.spec) !== canon(existing.spec)) change = function (o) { o.spec = want.spec; };
@@ -510,8 +575,30 @@
     if (!change) { sim.print(TYPE[kind] + "/" + name + " unchanged"); return; }
     sim.send({
       from: "kubectl", to: "api", tone: "kubectl", label: "PATCH " + kind.toLowerCase(), sub: "apply: only what changed",
-      apply: function () { sim.update(existing, "kubectl", change, { spec: !/^(ConfigMap|Secret|Service|Pod)$/.test(kind), reply: { to: "kubectl", label: "200 OK", out: TYPE[kind] + "/" + name + " configured" } }); },
+      apply: function () { sim.update(existing, "kubectl", change, { spec: !/^(ConfigMap|Secret|Service|Pod|NetworkPolicy)$/.test(kind), reply: { to: "kubectl", label: "200 OK", out: TYPE[kind] + "/" + name + " configured" } }); },
       log: { who: "kubectl", verb: "PATCH", path: path(kind, ns, name), code: 200 }
+    });
+  }
+
+  // kubectl label TYPE NAME k=v [k2=v2] [k-] [--overwrite]
+  function labelCmd(sim, p, ns) {
+    var t = target(p.args, 1), rest = p.args.slice(p.args[1] && p.args[1].indexOf("/") > 0 ? 2 : 3), obj = t.kind && sim.get(t.kind, ns, t.name);
+    if (!t.kind) { sim.print("error: the server doesn't have that resource type"); return; }
+    if (!obj) { notFound(sim, t.kind, t.name); return; }
+    var set = {}, del = [];
+    rest.forEach(function (a) { if (/-$/.test(a)) del.push(a.slice(0, -1)); else if (a.indexOf("=") > 0) set[a.split("=")[0]] = a.split("=").slice(1).join("="); });
+    var clash = Object.keys(set).filter(function (k) { return k in (obj.metadata.labels || {}) && obj.metadata.labels[k] !== set[k]; })[0];
+    if (clash && !p.flags.overwrite) { sim.print("error: '" + clash + "' already has a value (" + obj.metadata.labels[clash] + "), and --overwrite is false"); return; }
+    if (!Object.keys(set).length && !del.length) { sim.print("error: at least one label update is required"); return; }
+    sim.send({
+      from: "kubectl", to: "api", tone: "kubectl", label: "PATCH " + t.kind.toLowerCase(), sub: "labels: " + Object.keys(set).map(function (k) { return k + "=" + set[k]; }).concat(del.map(function (k) { return k + "-"; })).join(" "),
+      apply: function () {
+        sim.update(obj, "kubectl", function (o) {
+          o.metadata.labels = Object.assign({}, o.metadata.labels, set);
+          del.forEach(function (k) { delete o.metadata.labels[k]; });
+        }, { reply: { to: "kubectl", label: "200 OK", out: shortType(t.kind) + "/" + t.name + " labeled" } });
+      },
+      log: { who: "kubectl", verb: "PATCH", path: path(t.kind, ns, t.name), code: 200 }
     });
   }
 
@@ -599,7 +686,8 @@
     var parts = what.split("."), kind = KINDS[(parts[0] || "").toLowerCase()];
     if (!kind) { sim.print('error: couldn\'t find resource for "' + parts[0] + '"  (try: explain pod.spec.nodeName)'); return; }
     var field = parts.slice(1).join("."), doc = KL.yaml.doc(kind, field || "kind");
-    var group = { Deployment: "apps", ReplicaSet: "apps", EndpointSlice: "discovery.k8s.io", Ingress: "networking.k8s.io", IngressClass: "networking.k8s.io", HorizontalPodAutoscaler: "autoscaling" }[kind];
+    var group = { Deployment: "apps", ReplicaSet: "apps", EndpointSlice: "discovery.k8s.io", Ingress: "networking.k8s.io", IngressClass: "networking.k8s.io", HorizontalPodAutoscaler: "autoscaling",
+      StorageClass: "storage.k8s.io", NetworkPolicy: "networking.k8s.io" }[kind];
     var out = [];
     if (group) out.push("GROUP:      " + group);
     out.push("KIND:       " + kind, "VERSION:    " + (kind === "HorizontalPodAutoscaler" ? "v2" : "v1"), "");
@@ -628,6 +716,10 @@
       if (t.kind === "ConfigMap" || t.kind === "Secret") return describeConfig(sim, o);
       if (t.kind === "Ingress") return describeIngress(sim, o);
       if (t.kind === "HorizontalPodAutoscaler") return describeHpa(sim, o);
+      if (t.kind === "PersistentVolumeClaim") return describePvc(sim, o);
+      if (t.kind === "PersistentVolume") return describePv(sim, o);
+      if (t.kind === "StorageClass") return describeSc(sim, o);
+      if (t.kind === "NetworkPolicy" && KL.describeNetpol) return KL.describeNetpol(sim, o);
       return KL.yaml.lines(o).map(function (l) { return l.str; });
     }, "200 " + t.kind);
   }
@@ -769,6 +861,7 @@
       out.push(ind + "  " + v.name + ":");
       if (v.configMap) out.push(kv(ind + "    Type:", "ConfigMap (a volume populated by a ConfigMap)", 15 + ind.length), kv(ind + "    Name:", v.configMap.name, 15 + ind.length), kv(ind + "    Optional:", !!v.configMap.optional, 15 + ind.length));
       else if (v.secret) out.push(kv(ind + "    Type:", "Secret (a volume populated by a Secret)", 16 + ind.length), kv(ind + "    SecretName:", v.secret.secretName, 16 + ind.length), kv(ind + "    Optional:", !!v.secret.optional, 16 + ind.length));
+      else if (v.persistentVolumeClaim) out.push(kv(ind + "    Type:", "PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)", 16 + ind.length), kv(ind + "    ClaimName:", v.persistentVolumeClaim.claimName, 16 + ind.length), kv(ind + "    ReadOnly:", !!v.persistentVolumeClaim.readOnly, 16 + ind.length));
       else out.push(kv(ind + "    Type:", "EmptyDir (a temporary directory that shares a pod's lifetime)", 15 + ind.length));
     });
     return out;
@@ -786,6 +879,18 @@
       }
       return env.map(function (kv) { return kv[0] + "=" + kv[1]; });
     }
+    if (cmd === "sh" && argv[1] === "-c") {
+      var script = argv.slice(2).join(" ").replace(/^['"]|['"]$/g, ""), outAll = [];
+      script.split(/\s*(?:;|&&)\s*/).filter(Boolean).forEach(function (part) {
+        var w = /^echo\s+(.*?)\s*(>>?)\s*(\S+)$/.exec(part);
+        var expand = function (t) { return t.replace(/^['"]|['"]$/g, "").replace(/\$\(hostname\)|\$\{?HOSTNAME\}?/g, pod.metadata.name).replace(/\$\(date\)/g, new Date(KL.simutil.iso(sim.t)).toUTCString()); };
+        if (w) { outAll = outAll.concat(writeFile(pod, w[3], expand(w[1]), w[2] === ">>")); return; }
+        if (/^echo\s/.test(part)) { outAll.push(expand(part.slice(5))); return; }
+        if (/^sleep\s/.test(part)) return;
+        outAll = outAll.concat(execOutput(sim, pod, part.split(/\s+/)));
+      });
+      return outAll;
+    }
     if (cmd === "cat" || cmd === "ls") {
       var target = (argv[1] || "").replace(/\/+$/, "");
       if (cmd === "cat" && target === "/etc/resolv.conf") return ["search " + pod.metadata.namespace + ".svc.cluster.local svc.cluster.local cluster.local", "nameserver 10.96.0.10", "options ndots:5"];
@@ -795,12 +900,39 @@
         if (cmd === "ls" && target === mp) return [Object.keys(data).sort().join("  ") || ""];
         if (cmd === "cat" && target.indexOf(mp + "/") === 0) {
           var key = target.slice(mp.length + 1);
+          if ((pod._disks || {})[mounts[i].name] && key in data && data._by && data._by[key] && data._by[key] !== pod.metadata.uid) { sim.flags = sim.flags || {}; sim.flags["pvc:survived"] = 1; }
           return key in data ? String(data[key]).split("\n") : ["cat: can't open '" + target + "': No such file or directory", "command terminated with exit code 1"];
         }
       }
+      // not on a volume: the container's own writable layer (gone when the pod is replaced)
+      var scr = pod._scratch || {};
+      if (cmd === "cat" && target in scr) return String(scr[target]).split("\n");
+      if (cmd === "ls") {
+        var here = Object.keys(scr).filter(function (f) { return f.slice(0, f.lastIndexOf("/")) === target; }).map(function (f) { return f.slice(f.lastIndexOf("/") + 1); });
+        if (here.length) return [here.sort().join("  ")];
+        if (/^\/(tmp|root|var|etc)?$/.test(target)) return [""];
+      }
       return [cmd + ": " + (cmd === "cat" ? "can't open '" + target + "'" : target) + ": No such file or directory", "command terminated with exit code 1"];
     }
-    return ["(Kube Lab's exec knows: env, printenv NAME, cat FILE, ls DIR, wget -qO- http://SERVICE)"];
+    return ["(Kube Lab's exec knows: env, printenv NAME, cat FILE, ls DIR, sh -c 'echo TEXT > FILE', wget -qO- http://SERVICE)"];
+  }
+  // echo TEXT > FILE inside the container: a PVC volume keeps it; ConfigMap/Secret volumes are read-only;
+  // anywhere else it lands in the container's writable layer, which is lost with the pod.
+  function writeFile(pod, file, text, append) {
+    var mounts = pod.spec.containers[0].volumeMounts || [];
+    for (var i = 0; i < mounts.length; i++) {
+      var mp = mounts[i].mountPath.replace(/\/+$/, "");
+      if (file.indexOf(mp + "/") !== 0) continue;
+      if (!(pod._disks || {})[mounts[i].name]) return ["sh: can't create " + file + ": Read-only file system", "command terminated with exit code 1"];
+      var disk = pod._files[mounts[i].name], key = file.slice(mp.length + 1);
+      disk[key] = append && key in disk ? disk[key] + "\n" + text : text;
+      Object.defineProperty(disk, "_by", { value: disk._by || {}, enumerable: false, configurable: true });
+      disk._by[key] = pod.metadata.uid;      // who wrote it (for the playground challenge; not a file)
+      return [];
+    }
+    pod._scratch = pod._scratch || {};
+    pod._scratch[file] = append && file in pod._scratch ? pod._scratch[file] + "\n" + text : text;
+    return [];
   }
 
   // ---------------- create configmap | secret generic  (--from-literal=KEY=VALUE, repeatable)
@@ -904,6 +1036,44 @@
     });
   }
 
+  // ---------------- describe pvc | pv | storageclass
+  function annLines(title, a, pad) {
+    var ks = Object.keys(a || {}).sort();
+    if (!ks.length) return [kv(title, "<none>", pad)];
+    return ks.map(function (k, i) { return (i ? " ".repeat(pad) : title + " ".repeat(Math.max(1, pad - title.length))) + k + ": " + a[k]; });
+  }
+  function describePvc(sim, c) {
+    var P = 15, users = KL.pvcUsers ? KL.pvcUsers(sim, c) : [];
+    return [kv("Name:", c.metadata.name, P), kv("Namespace:", c.metadata.namespace, P), kv("StorageClass:", c.spec.storageClassName || "", P),
+      kv("Status:", c.metadata.deletionTimestamp ? "Terminating (lasts " + age(sim.t - (Date.parse(c.metadata.deletionTimestamp) - Date.parse(KL.simutil.iso(0))) / 1000) + ")" : c.status.phase, P),
+      kv("Volume:", c.spec.volumeName || "", P)]
+      .concat(labelsLines("Labels:", c.metadata.labels, P)).concat(annLines("Annotations:", c.metadata.annotations, P))
+      .concat([kv("Finalizers:", "[" + (c.metadata.finalizers || []).join(" ") + "]", P), kv("Capacity:", (c.status.capacity || {}).storage || "", P),
+        kv("Access Modes:", modes(c.status.accessModes), P), kv("VolumeMode:", c.spec.volumeMode, P),
+        kv("Used By:", users.length ? users[0].metadata.name : "<none>", P)])
+      .concat(users.slice(1).map(function (u) { return " ".repeat(P) + u.metadata.name; }))
+      .concat(eventsFor(sim, c));
+  }
+  function describePv(sim, v) {
+    var P = 19, ref = v.spec.claimRef, pin = KL.pvPin ? KL.pvPin(v) : null;
+    var out = [kv("Name:", v.metadata.name, P)].concat(labelsLines("Labels:", v.metadata.labels, P)).concat(annLines("Annotations:", v.metadata.annotations, P))
+      .concat([kv("Finalizers:", "[" + (v.metadata.finalizers || []).join(" ") + "]", P), kv("StorageClass:", v.spec.storageClassName || "", P),
+        kv("Status:", v.status.phase, P), kv("Claim:", ref ? ref.namespace + "/" + ref.name : "", P), kv("Reclaim Policy:", v.spec.persistentVolumeReclaimPolicy, P),
+        kv("Access Modes:", modes(v.spec.accessModes), P), kv("VolumeMode:", v.spec.volumeMode, P), kv("Capacity:", v.spec.capacity.storage, P)]);
+    if (pin) out.push("Node Affinity:     ", "  Required Terms:  ", kv("    Term 0:", "kubernetes.io/hostname in [" + pin + "]", P));
+    else out.push(kv("Node Affinity:", "<none>", P));
+    out.push(kv("Message:", "", P), "Source:");
+    if (v.spec.hostPath) out.push(kv("    Type:", "HostPath (bare host directory volume)", P), kv("    Path:", v.spec.hostPath.path, P), kv("    HostPathType:", v.spec.hostPath.type || "", P));
+    var ev = eventsFor(sim, v);
+    return out.concat(ev.length === 1 ? [kv("Events:", "<none>", P)] : ev);
+  }
+  function describeSc(sim, c) {
+    var P = 22, def = (c.metadata.annotations || {})["storageclass.kubernetes.io/is-default-class"] === "true";
+    return [kv("Name:", c.metadata.name, P), kv("IsDefaultClass:", def ? "Yes" : "No", P)].concat(annLines("Annotations:", c.metadata.annotations, P))
+      .concat([kv("Provisioner:", c.provisioner, P), kv("Parameters:", "<none>", P), kv("AllowVolumeExpansion:", "<unset>", P), kv("MountOptions:", "<none>", P),
+        kv("ReclaimPolicy:", c.reclaimPolicy || "Delete", P), kv("VolumeBindingMode:", c.volumeBindingMode || "Immediate", P), kv("Events:", "<none>", P)]);
+  }
+
   // ---------------- describe configmap | secret | ingress | hpa
   function describeConfig(sim, o) {
     var P = 14, out = [kv("Name:", o.metadata.name, P), kv("Namespace:", o.metadata.namespace, P)].concat(labelsLines("Labels:", o.metadata.labels, P))
@@ -950,9 +1120,19 @@
   }
 
   // The data path: DNS lookup via CoreDNS, then the packet hits kube-proxy's rules on the client's node.
-  function netCall(sim, pod, me, node, host, port) {
+  function netCall(sim, pod, me, node, host, port, opts) {
     var short = host.split(".")[0], fqdn = short + "." + pod.metadata.namespace + ".svc.cluster.local";
     var svc = sim.get("Service", pod.metadata.namespace, short);
+    // NetworkPolicy: dropped packets get no answer, so the client waits for its timeout
+    var timedOut = (opts || {}).timeout ? ["wget: download timed out", "command terminated with exit code 1"]
+      : ["(no reply: the packet was dropped. Without --timeout, busybox wget waits a long time here; use wget -qO- --timeout=2 …)"];
+    var dnsPod = sim.list("Pod", "kube-system").filter(function (x) { return (x.metadata.labels || {})["k8s-app"] === "kube-dns"; })[0];
+    var dnsOk = KL.netAllowed && dnsPod ? KL.netAllowed(sim, pod, dnsPod, 53, "UDP") : { ok: true };
+    if (!dnsOk.ok) {
+      sim.send({ from: me, to: "dns", tone: "bad", label: "DNS A? " + fqdn + " ✕", sub: "dropped: " + KL.netWhy(dnsOk) + " (port 53)",
+        apply: function () { sim.print(["wget: bad address '" + host + "'", "command terminated with exit code 1"]); } });
+      return;
+    }
     sim.send({
       from: me, to: "dns", tone: "net", label: "DNS A? " + fqdn, sub: "to 10.96.0.10 (kube-dns Service)",
       apply: function () {
@@ -973,6 +1153,12 @@
             var dst = eps[Math.floor(sim.rand() * eps.length)];
             var tp = sim.list("Pod", pod.metadata.namespace).filter(function (x) { return x.status.podIP === dst; })[0];
             var tport = svc.spec.ports[0].targetPort;
+            var np = KL.netAllowed ? KL.netAllowed(sim, pod, tp, tport, "TCP") : { ok: true };
+            if (!np.ok) {
+              sim.send({ from: me, to: "pod:" + tp.metadata.name, via: ["proxy:" + node], tone: "bad", label: "SYN → " + dst + ":" + tport + " ✕",
+                sub: "dropped: " + KL.netWhy(np), apply: function () { sim.flags = sim.flags || {}; sim.flags["blocked:" + svc.metadata.name] = 1; sim.print(timedOut); } });
+              return;
+            }
             sim.send({
               from: me, to: "pod:" + tp.metadata.name, via: ["proxy:" + node], tone: "net", label: "GET / → " + ip + ":" + port,
               sub: "rules on " + node + ": DNAT → " + dst + ":" + tport,

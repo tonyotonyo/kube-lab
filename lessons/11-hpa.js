@@ -110,7 +110,7 @@
         "metrics-server collects CPU from the kubelets; the HPA controller reads it through the API server, computes ceil(replicas × current / target), and writes only the Deployment’s replica count. Scale-up is quick; scale-down waits 5 minutes.",
         "It only works if pods have CPU requests (utilization is a percentage of the request). Without them the HPA reports FailedGetResourceMetric and does nothing. Try it in the Playground."
       ],
-      facts: [["Done", "all 11 lessons, try the Playground"]],
+      facts: [["Next", "Lesson 12: Storage (PVC + PV)"]],
       tryit: {
         intro: "This is the kubernetes.io walkthrough, plus the metrics-server flag kind needs.",
         cmds: [

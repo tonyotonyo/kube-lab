@@ -92,7 +92,7 @@
       var r = h("div", "obj d" + depth + (self.selected === key ? " sel" : ""));
       r.appendChild(h("span", "obj-kind", label));
       r.appendChild(h("span", "obj-name", obj.metadata.name));
-      if (status) r.appendChild(h("span", "obj-st " + (/^Running|^Ready|^(\d+)\/\1\b/.test(status) ? "ok" : /BackOff|Err|Error|Pending|Terminating/.test(status) ? "bad" : ""), status));
+      if (status) r.appendChild(h("span", "obj-st " + (/^Running|^Ready|^Bound|^(\d+)\/\1\b/.test(status) ? "ok" : /BackOff|Err|Error|Pending|Terminating/.test(status) ? "bad" : ""), status));
       r.addEventListener("click", function () { self.select(key); });
       box.appendChild(r);
     }
@@ -134,6 +134,18 @@
       var cur = ((x.status.currentMetrics || [])[0] || {}).resource, u = cur ? cur.current.averageUtilization + "%" : "?";
       row(x, 0, "hpa", "cpu " + u + "/" + KL.hpaUtil.cpuTarget(x) + "% · " + (x.status.currentReplicas || 0) + " pods");
     });
+    var pvcs = sim.list("PersistentVolumeClaim", "default"), pvs = sim.list("PersistentVolume");
+    if (pvcs.length || pvs.length) {
+      box.appendChild(h("div", "obj-sep", "Storage"));
+      pvcs.forEach(function (c) { row(c, 0, "pvc", c.metadata.deletionTimestamp ? "Terminating" : c.status.phase); });
+      pvs.forEach(function (v) { row(v, 1, "pv", v.status.phase + (v.spec.claimRef ? " · " + v.spec.claimRef.name : "")); });
+      sim.list("StorageClass").forEach(function (c) { row(c, 0, "sc", c.volumeBindingMode); });
+    }
+    var nps = sim.list("NetworkPolicy", "default");
+    if (nps.length) {
+      box.appendChild(h("div", "obj-sep", "Network policies"));
+      nps.forEach(function (n) { var m = (n.spec.podSelector || {}).matchLabels || {}, k = Object.keys(m); row(n, 0, "netpol", k.length ? k.map(function (x) { return x + "=" + m[x]; }).join(",") : "all pods"); });
+    }
     box.appendChild(h("div", "obj-sep", "Nodes"));
     sim.list("Node").forEach(function (n) {
       var ready = n.status.conditions.filter(function (c) { return c.type === "Ready"; })[0];

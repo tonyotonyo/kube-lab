@@ -41,6 +41,12 @@
     file("echo-api.yaml", KL.ECHO_API, KL.ECHO_YAML);
     file("ingress.yaml", [KL.ING], KL.ING_YAML);
     file("php-apache.yaml", KL.PHP, KL.PHP_YAML);
+    file("pvc.yaml", [KL.PVC], KL.PVC_YAML);
+    file("notes.yaml", [KL.NOTES], KL.NOTES_YAML);
+    file("deny.yaml", [KL.NP.DENY[0]], KL.NP.DENY[1]);
+    file("allow.yaml", [KL.NP.ALLOW[0]], KL.NP.ALLOW[1]);
+    file("egress-deny.yaml", [KL.NP.EG_DENY[0]], KL.NP.EG_DENY[1]);
+    file("egress.yaml", [KL.NP.EG_FIX[0]], KL.NP.EG_FIX[1]);
     // add-on manifests: `apply -f` installs them (kubectl matches the file name)
     TEXT["deploy-ingress-nginx.yaml"] = "# ingress-nginx for kind (https://kind.sigs.k8s.io/examples/ingress/deploy-ingress-nginx.yaml)\n# 15 objects: Namespace ingress-nginx, RBAC, Services, Deployment ingress-nginx-controller, IngressClass nginx …\n# apply -f deploy-ingress-nginx.yaml";
     TEXT["components.yaml"] = "# metrics-server (https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml)\n# 9 objects: RBAC, Service, Deployment metrics-server (kube-system, with --kubelet-insecure-tls for kind), APIService v1beta1.metrics.k8s.io\n# apply -f components.yaml";
@@ -87,17 +93,25 @@
       hint: ["apply -f components.yaml", "apply -f php-apache.yaml", "autoscale deployment php-apache --cpu-percent=50 --min=1 --max=10", "sleep 30",
         "run load-generator --image=busybox:1.28 --restart=Never -- /bin/sh -c \"while sleep 0.01; do wget -q -O- http://php-apache; done\"",
         "sleep 60", "get hpa", "   (then: delete pod load-generator, sleep 330, get hpa)"],
-      check: function (sim) { return sim.flags && sim.flags["hpa:up:php-apache"]; } }
+      check: function (sim) { return sim.flags && sim.flags["hpa:up:php-apache"]; } },
+    { title: "Keep a file through a pod restart: write it to a PVC, delete the pod, read it back",
+      hint: ["apply -f pvc.yaml", "apply -f notes.yaml", "get pvc,pv   (Bound once the pod needs it)", "exec <the notes pod> -- sh -c 'echo hi > /data/msg.txt'",
+        "delete pod <the notes pod>", "exec <the new notes pod> -- cat /data/msg.txt"],
+      check: function (sim) { return sim.flags && sim.flags["pvc:survived"]; } },
+    { title: "Lock web down so only pods labelled access=true can reach it, and prove both sides",
+      hint: ["apply -f web.yaml", "expose deployment web --port=80", "run client --image=busybox:1.36 --command -- sleep 3600", "apply -f deny.yaml", "apply -f allow.yaml",
+        "exec client -- wget -qO- --timeout=2 http://web   (times out)", "label pod client access=true", "exec client -- wget -qO- --timeout=2 http://web   (works)"],
+      check: function (sim) { return sim.flags && sim.flags["blocked:web"] && sim.flags["http:web"] > 0 && sim.list("NetworkPolicy", "default").length > 0; } }
   ];
 
   // ---------------- terminal state
-  var VERBS = ["get", "describe", "apply", "create", "delete", "scale", "set", "rollout", "expose", "run", "logs", "exec", "explain", "cordon", "uncordon", "drain", "patch", "top", "autoscale"];
+  var VERBS = ["get", "describe", "apply", "create", "delete", "scale", "set", "rollout", "expose", "run", "logs", "exec", "explain", "cordon", "uncordon", "drain", "patch", "top", "autoscale", "label"];
   var BUILTINS = ["help", "clear", "reset", "ls", "cat", "sleep", "history", "docker", "curl"];
   var RESOURCES = ["pods", "deployments", "replicasets", "services", "endpointslices", "nodes", "events", "configmaps", "secrets", "ingresses", "ingressclasses", "hpa", "all"];
   var HELP = [
     "Kube Lab playground. Type kubectl commands (the word kubectl is optional).",
     "",
-    "  get <type> [name] [-o wide|yaml] [-l app=web]   types: pods deploy rs svc endpointslices nodes events cm secrets ingress hpa all",
+    "  get <type> [name] [-o wide|yaml] [-l app=web]   types: pods deploy rs svc endpointslices nodes events cm secrets ingress hpa pvc pv sc netpol all",
     "  describe <type> <name>          create deployment NAME --image=IMG [--replicas=N] [-- CMD …]",
     "  apply -f <file>   delete -f <file>   delete <type> <name>   scale deployment NAME --replicas=N",
     "  set image deployment/NAME CONTAINER=IMG     set resources deployment NAME --requests=cpu=500m",
@@ -108,6 +122,8 @@
     "  patch configmap NAME -p '{\"data\":{\"K\":\"V\"}}'   rollout restart deployment/NAME   exec POD -- env | printenv K | cat FILE | ls DIR",
     "  top pods|nodes (needs metrics-server: apply -f components.yaml)   autoscale deployment NAME --cpu-percent=50 --min=1 --max=10",
     "  Ingress: apply -f deploy-ingress-nginx.yaml, then curl localhost/PATH from your Mac (built-in curl)",
+    "  Storage: apply -f pvc.yaml + notes.yaml, exec POD -- sh -c 'echo hi > /data/f', delete the pod, cat it from the new one",
+    "  NetworkPolicy: apply -f deny.yaml / allow.yaml / egress-deny.yaml / egress.yaml   label pod NAME k=v [--overwrite]   get pods --show-labels",
     "",
     "  Built-ins: ls, cat <file>, sleep <seconds>, clear, reset, history.  ↑/↓ history, Tab completes.",
     "  Break a node: docker stop kind-worker2  (NotReady after ~40s, pods evicted after 300s: try sleep 300)  ·  docker start kind-worker2",
@@ -145,7 +161,7 @@
     var box = document.getElementById("story");
     box.innerHTML = "";
     box.classList.add("pg-mode");
-    box.appendChild(h("div", "kicker", "Playground"));
+    KL.storyHead("Playground", "type kubectl yourself", "");
     box.appendChild(h("h2", null, "Your cluster, your commands"));
     var intro = h("p", "pg-intro");
     intro.innerHTML = "A fresh kind cluster with every controller running. Type a command below (try <code>help</code>, or <code>ls</code> for sample files) and watch the cluster react.";

@@ -179,7 +179,36 @@
     "HorizontalPodAutoscaler:status.currentReplicas": "Replicas when the HPA last looked.",
     "HorizontalPodAutoscaler:status.desiredReplicas": "What the HPA decided. It scales up right away; it scales down only to the highest recommendation of the last 5 minutes.",
     "HorizontalPodAutoscaler:status.conditions": "AbleToScale (can it change the scale, or is it holding?), ScalingActive (does it have metrics?), ScalingLimited (hit min/max?).",
-    "HorizontalPodAutoscaler:status.lastScaleTime": "When the HPA last changed the replica count."
+    "HorizontalPodAutoscaler:status.lastScaleTime": "When the HPA last changed the replica count.",
+    // storage
+    "PersistentVolumeClaim:kind": "A request for storage: \"I need 1Gi I can write to\". Pods mount the claim by name; the cluster finds or makes a PersistentVolume for it.",
+    "PersistentVolumeClaim:spec.accessModes": "ReadWriteOnce (RWO) = one node at a time may mount it read-write. ReadWriteMany needs storage that supports it (e.g. NFS); local-path does not.",
+    "PersistentVolumeClaim:spec.resources.requests.storage": "How much space you ask for. The provisioner makes a volume at least this big. (local-path doesn't enforce the size: it's a plain directory.)",
+    "PersistentVolumeClaim:spec.storageClassName": "Which StorageClass makes the volume. Left out → the default class fills it in (kind: \"standard\").",
+    "PersistentVolumeClaim:spec.volumeName": "The PV this claim is bound to. Set by the PV controller when it binds them.",
+    "PersistentVolumeClaim:spec.volumeMode": "Filesystem = mounted as a directory. Block = a raw device.",
+    "PersistentVolumeClaim:status.phase": "Pending (no volume yet: with WaitForFirstConsumer it waits for a pod), Bound (has a PV), Lost (its PV disappeared).",
+    "PersistentVolumeClaim:metadata.finalizers": "kubernetes.io/pvc-protection: while a pod uses the claim, deleting it only marks it Terminating. The pvc-protection controller lets it go when no pod uses it.",
+    "PersistentVolumeClaim:metadata.annotations": "volume.kubernetes.io/selected-node = the node the scheduler picked for the first pod (WaitForFirstConsumer). storage-provisioner = who must make the volume.",
+    "PersistentVolume:kind": "A piece of real storage (here: a directory on one node). Usually made on demand by a provisioner for one PVC, then bound to it.",
+    "PersistentVolume:spec.claimRef": "The PVC this volume belongs to (name + uid). Set by the provisioner; the PV controller binds them.",
+    "PersistentVolume:spec.hostPath": "Where the data really lives: a directory on the node's disk (/var/local-path-provisioner/...).",
+    "PersistentVolume:spec.nodeAffinity": "Only pods on this node can use the volume, because the data is on that node's disk. The scheduler places pods of this claim there.",
+    "PersistentVolume:spec.persistentVolumeReclaimPolicy": "What happens when the PVC is deleted. Delete = the volume and the data go too. Retain = the PV stays (Released) with the data, for an admin to clean up.",
+    "PersistentVolume:status.phase": "Available (free), Bound (to a claim), Released (claim deleted, data maybe still there), Failed.",
+    "PersistentVolume:metadata.finalizers": "kubernetes.io/pv-protection: a PV can't be removed while it's bound to a claim.",
+    "StorageClass:kind": "A recipe for making volumes: which provisioner, its parameters, the reclaim policy and when to bind. PVCs pick a class by name.",
+    "StorageClass:provisioner": "Who makes the volumes. rancher.io/local-path = kind's local-path-provisioner (a directory on a node). Clouds use CSI drivers like ebs.csi.aws.com.",
+    "StorageClass:volumeBindingMode": "WaitForFirstConsumer = make the volume only when a pod needs it, on that pod's node. Immediate = make and bind it right away.",
+    "StorageClass:reclaimPolicy": "Copied into each PV it makes. Delete (the default) removes the data with the claim.",
+    "StorageClass:metadata.annotations": "storageclass.kubernetes.io/is-default-class: \"true\" = PVCs without a storageClassName get this class.",
+    // network policy
+    "NetworkPolicy:kind": "Firewall rules for pods, by label. Once a policy selects a pod for Ingress, only traffic its rules allow can reach that pod.",
+    "NetworkPolicy:spec.podSelector": "Which pods this policy protects. {} = every pod in the namespace.",
+    "NetworkPolicy:spec.policyTypes": "Ingress = rules for traffic coming in. Egress = rules for traffic going out. A selected pod with no matching allow rule gets nothing.",
+    "NetworkPolicy:spec.ingress": "Allow rules (there are no deny rules). Each rule lists sources (from) and optionally ports. No rules at all = deny all incoming traffic.",
+    "NetworkPolicy:spec.ingress.from": "Who may connect: podSelector (pods in this namespace with these labels), namespaceSelector, or ipBlock.",
+    "NetworkPolicy:spec.ingress.ports": "Which ports the rule opens. Left out = all ports."
   };
 
   function doc(kind, path) {

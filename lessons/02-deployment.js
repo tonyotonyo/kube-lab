@@ -48,7 +48,7 @@
     overview: {
       text: [
         "You’ll ask for 3 copies of an nginx pod and watch every component play its part. To make each part visible, the controllers start paused; each step switches one more on.",
-        "Keep an eye on the bottom panels: Events shows what the components report, API calls shows every request, and Objects shows the YAML as it changes (yellow lines just changed)."
+        "Open the detail panels (▴ Show details) and keep an eye on them: What happened → Events shows what the components report, API calls shows every request, and the Inspector shows the YAML as it changes (yellow lines just changed)."
       ],
       facts: [["You send", "1 Deployment (replicas: 3)"], ["Kubernetes makes", "1 ReplicaSet + 3 Pods"], ["Image", "nginx:1.27"]]
     },

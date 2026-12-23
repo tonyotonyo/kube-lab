@@ -236,6 +236,17 @@
           return;
         }
         var ep = eps[Math.floor(sim.rand() * eps.length)];
+        // NetworkPolicy: the controller pod (namespace ingress-nginx) is just another client of the backend pods
+        var ctrl = sim.list("Pod", "ingress-nginx").filter(function (x) { return (x.metadata.labels || {})["app.kubernetes.io/component"] === "controller"; })[0];
+        var bpod = sim.get("Pod", "default", ep.pod), np = KL.netAllowed && ctrl && bpod ? KL.netAllowed(sim, ctrl, bpod, ep.port, "TCP") : { ok: true };
+        if (!np.ok) {
+          sim.send({ from: "ingress", to: "pod:" + ep.pod, tone: "bad", label: "SYN → " + ep.ip + ":" + ep.port + " ✕", sub: "dropped: " + KL.netWhy(np),
+            apply: function () {
+              sim.send({ from: "ingress", to: "kubectl", tone: "net", label: "504 Gateway Time-out", sub: "upstream " + r.svc + " never answered",
+                apply: function () { sim.flags["curl:504"] = (sim.flags["curl:504"] || 0) + 1; sim.print(PAGE(504, "Gateway Time-out")); } });
+            } });
+          return;
+        }
         sim.send({
           from: "ingress", to: "pod:" + ep.pod, tone: "net", label: "GET " + path + " → " + ep.ip + ":" + ep.port,
           sub: "rule " + r.path + " → Service " + r.svc + " → pod IP (no ClusterIP hop)",
