@@ -22,7 +22,7 @@ Nothing to install, no account, no real cluster needed.
     When you scale to 3, you see 3 pods appear. When a pod dies, you see its replacement.
 - **Real output.** `kubectl` tables, `describe`, events, every API call, and the YAML of any object with each field explained
   (blue = spec, green = status, yellow = just changed).
-- **Lessons, then practice.** Guided lessons step through one idea at a time. The playground lets you type `kubectl` yourself and has self-checking challenges.
+- **Lessons, then practice.** 14 guided lessons (0–13) step through one idea at a time. The playground lets you type `kubectl` yourself and has self-checking challenges.
 - **Try it for real.** Every lesson ends with the same commands to run on a local [kind](https://kind.sigs.k8s.io/) cluster.
 
 ## How to use it
@@ -41,10 +41,11 @@ Nothing to install, no account, no real cluster needed.
 | `R` | replay the current step |
 | `1` / `2` | Data flow / Object map |
 | `G` | open the Glossary |
-| ↺ Restart all lessons | clears every check mark and starts again from lesson 1 |
+| ↺ Restart all lessons | clears every check mark and starts again from Lesson 0 |
 | Speed | Normal / Slow / Fast animations |
 | ☾ / ☀ | dark / light theme |
-| Drag the panel edges | resize any panel (double-click an edge to reset), **Hide details**, **Reset layout** |
+| ▴ Show details / ▾ Hide details | open or close the What happened and Inspector panels |
+| Drag the panel edges | resize any panel (double-click an edge to reset); **Reset layout** puts everything back |
 
 **Stuck on a word?** Terms with a dotted underline in the lesson text show a short definition on hover; click one (or press `G`)
 to open the **Glossary**: 57 key terms in plain words, searchable, each linked to the lesson that teaches it.
@@ -92,6 +93,7 @@ Kube Lab follows the real design, but some parts are simplified on purpose:
 - **Network:** traffic is drawn, not sent over a real network.
 - **Scope:** only what the lessons need is modelled, such as the `default` namespace and a subset of API defaults.
 - **Storage and policies:** volumes are kind's local-path directories, and NetworkPolicies are checked when a connection is made.
+- **Not covered (yet):** Jobs, CronJobs, StatefulSets, DaemonSets, RBAC, Helm.
 
 Output and event messages are modelled on Kubernetes v1.34 and kind. Names, hashes and timings come from a seeded random
 generator, so every run of a lesson looks the same.
